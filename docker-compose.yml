@@ -1,0 +1,10 @@
+services:
+  codegraph:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - codegraph-data:/app/codegraph/data
+
+volumes:
+  codegraph-data:
