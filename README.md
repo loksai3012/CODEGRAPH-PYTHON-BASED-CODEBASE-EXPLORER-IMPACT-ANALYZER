@@ -232,6 +232,9 @@ Review its source preview and direct callers/callees. Graph selection is an
 additional option; the search selector remains available if chart selection
 is inconvenient.
 
+For step-by-step Visual Studio Code setup and a walkthrough of the expected
+demo impact report, see the [`process`](process) guide.
+
 ## Test and quality commands
 
 ```bash
