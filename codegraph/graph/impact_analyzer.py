@@ -5,8 +5,9 @@ from collections import deque
 from codegraph.graph.graph_models import Edge, Node
 
 
-def analyze_impact(target_id: str, nodes: list[Node], edges: list[Edge],
-                   max_depth: int = 3) -> dict:
+def analyze_impact(
+    target_id: str, nodes: list[Node], edges: list[Edge], max_depth: int = 3
+) -> dict:
     """Find upstream CALLS callers up to max_depth."""
     max_depth = max(1, min(3, int(max_depth)))
     node_by_id = {node.id: node for node in nodes}
@@ -34,8 +35,9 @@ def analyze_impact(target_id: str, nodes: list[Node], edges: list[Edge],
                 queue.append((caller_id, node_depth + 1))
 
     affected = []
-    for node_id in sorted(visited - {target_id}, key=lambda value:
-                           (depth[value], value)):
+    for node_id in sorted(
+        visited - {target_id}, key=lambda value: (depth[value], value)
+    ):
         node = node_by_id.get(node_id)
         if not node:
             continue
@@ -45,14 +47,16 @@ def analyze_impact(target_id: str, nodes: list[Node], edges: list[Edge],
             path_ids.append(cursor)
             cursor = parent.get(cursor)
         path_ids.reverse()
-        affected.append({
-            "node": node,
-            "symbol_id": node.id,
-            "file_path": node.file_path,
-            "source_line": node.start_line,
-            "depth": depth[node_id],
-            "dependency_path": path_ids,
-        })
+        affected.append(
+            {
+                "node": node,
+                "symbol_id": node.id,
+                "file_path": node.file_path,
+                "source_line": node.start_line,
+                "depth": depth[node_id],
+                "dependency_path": path_ids,
+            }
+        )
     return {
         "target": node_by_id.get(target_id),
         "affected": affected,

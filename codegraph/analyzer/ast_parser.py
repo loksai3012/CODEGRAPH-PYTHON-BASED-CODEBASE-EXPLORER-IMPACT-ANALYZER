@@ -1,6 +1,7 @@
 """Safe AST parsing helpers."""
 
 import ast
+import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,14 +25,24 @@ def parse_python_file(path: Path, relative_path: str | None = None) -> ParsedPyt
     path = Path(path)
     display_path = relative_path or path.as_posix()
     try:
-        source = path.read_bytes()
-        text = source.decode("utf-8")
+        with tokenize.open(path) as source_file:
+            text = source_file.read()
         tree = ast.parse(text, filename=display_path)
         return ParsedPythonFile(display_path, tree)
-    except UnicodeDecodeError as exc:
-        warning = AnalysisWarning(display_path, None, "encoding_error",
-                                  "File could not be decoded as UTF-8.")
-        return ParsedPythonFile(display_path, ast.Module(body=[], type_ignores=[]), [warning])
+    except (UnicodeDecodeError, LookupError):
+        warning = AnalysisWarning(
+            display_path, None, "encoding_error", "File could not be decoded as UTF-8."
+        )
+        return ParsedPythonFile(
+            display_path, ast.Module(body=[], type_ignores=[]), [warning]
+        )
+    except OSError:
+        warning = AnalysisWarning(
+            display_path, None, "read_error", "File could not be read."
+        )
+        return ParsedPythonFile(
+            display_path, ast.Module(body=[], type_ignores=[]), [warning]
+        )
     except SyntaxError as exc:
         warning = AnalysisWarning(
             display_path,
@@ -39,4 +50,6 @@ def parse_python_file(path: Path, relative_path: str | None = None) -> ParsedPyt
             "syntax_error",
             f"Could not parse Python syntax: {exc.msg}",
         )
-        return ParsedPythonFile(display_path, ast.Module(body=[], type_ignores=[]), [warning])
+        return ParsedPythonFile(
+            display_path, ast.Module(body=[], type_ignores=[]), [warning]
+        )

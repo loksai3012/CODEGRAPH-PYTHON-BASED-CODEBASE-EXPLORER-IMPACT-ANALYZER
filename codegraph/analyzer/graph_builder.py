@@ -1,17 +1,28 @@
-"""Build the in-memory dependency graph from extracted repository data."""
+"""Build a directed code-dependency graph from repository Python files."""
+
+from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-from codegraph.analyzer.ast_parser import AnalysisWarning, parse_python_file
+from codegraph.analyzer.ast_parser import (
+    AnalysisWarning,
+    parse_python_file,
+)
 from codegraph.analyzer.call_resolver import resolve_calls
 from codegraph.analyzer.import_resolver import resolve_imports
 from codegraph.analyzer.repository_scanner import scan_python_files
-from codegraph.analyzer.symbol_extractor import extract_symbols, python_module_name
+from codegraph.analyzer.symbol_extractor import (
+    extract_symbols,
+    python_module_name,
+)
 from codegraph.graph.graph_models import Edge, Node
 
 
-def build_graph(root: Path) -> tuple[list[Node], list[Edge], list[AnalysisWarning], dict]:
+def build_graph(
+    root: Path,
+) -> tuple[list[Node], list[Edge], list[AnalysisWarning], dict[str, int]]:
+    """Parse a repository once and return its nodes, edges, warnings, and statistics."""
     root = Path(root).resolve()
     files = scan_python_files(root)
     nodes: list[Node] = []
@@ -25,56 +36,101 @@ def build_graph(root: Path) -> tuple[list[Node], list[Edge], list[AnalysisWarnin
         nodes.extend(extract_symbols(parsed))
         warnings.extend(parsed.warnings)
 
-    known_modules = {
-        python_module_name(relative) for relative in parsed_by_relative
+    known_modules = {python_module_name(path) for path in parsed_by_relative}
+    known_functions = {
+        (python_module_name(node.file_path), node.name)
+        for node in nodes
+        if node.type == "FUNCTION"
     }
-    known_modules.update(
-        ".".join(python_module_name(relative).split(".")[:-1])
-        for relative in parsed_by_relative
-        if "/" in relative or "." in python_module_name(relative)
-    )
-    known_modules.discard("")
+    module_nodes = {
+        node.qualified_name: node for node in nodes if node.type == "MODULE"
+    }
+    imports_by_file = {}
+    for relative, tree in parsed_by_relative.items():
+        imports, import_warnings = resolve_imports(
+            tree, relative, known_modules, known_functions
+        )
+        imports_by_file[relative] = imports
+        warnings.extend(import_warnings)
 
     edges: list[Edge] = []
-    seen_edges: set[tuple[str, str, str, int | None]] = set()
+    seen_edges: set[tuple[str, str, str, str, int | None]] = set()
 
-    def add_edge(source: str, target: str, relationship: str, file: str, line: int | None,
-                 status: str = "resolved") -> None:
-        key = (source, target, relationship, line)
-        if key not in seen_edges:
-            seen_edges.add(key)
-            edges.append(Edge(source, target, relationship, file, line, status))
+    def add_edge(
+        source: str,
+        target: str,
+        relationship: str,
+        source_file: str,
+        source_line: int | None,
+    ) -> None:
+        key = (source, target, relationship, source_file, source_line)
+        if key in seen_edges:
+            return
+        seen_edges.add(key)
+        edges.append(Edge(source, target, relationship, source_file, source_line))
 
-    modules = {node.qualified_name: node for node in nodes if node.type == "MODULE"}
     for node in nodes:
         if node.type in {"FUNCTION", "CLASS"}:
-            module = modules.get(python_module_name(node.file_path))
-            if module:
-                add_edge(module.id, node.id, "CONTAINS", node.file_path, node.start_line)
+            owner = module_nodes.get(python_module_name(node.file_path))
+            if owner:
+                add_edge(owner.id, node.id, "CONTAINS", node.file_path, node.start_line)
         elif node.type == "METHOD":
-            prefix = node.qualified_name.rsplit(".", 1)[0]
-            owner = next((item for item in nodes
-                          if item.type == "CLASS" and item.qualified_name == prefix), None)
+            class_name = node.qualified_name.rsplit(".", 1)[0]
+            owner = next(
+                (
+                    candidate
+                    for candidate in nodes
+                    if candidate.type == "CLASS"
+                    and candidate.qualified_name == class_name
+                ),
+                None,
+            )
             if owner:
                 add_edge(owner.id, node.id, "CONTAINS", node.file_path, node.start_line)
 
     for relative, tree in parsed_by_relative.items():
-        import_records, import_warnings = resolve_imports(tree, relative, known_modules)
-        warnings.extend(import_warnings)
-        source_module = modules.get(python_module_name(relative))
-        if source_module:
-            for record in import_records:
-                target_module = modules.get(record["target"])
-                if target_module:
-                    add_edge(source_module.id, target_module.id, "IMPORTS",
-                             relative, record["line"])
+        source_module = module_nodes.get(python_module_name(relative))
+        for record in imports_by_file[relative]:
+            target_module = module_nodes.get(str(record["target"]))
+            if source_module and target_module:
+                add_edge(
+                    source_module.id,
+                    target_module.id,
+                    "IMPORTS",
+                    relative,
+                    int(record["line"]),
+                )
 
-        records, call_warnings = resolve_calls(tree, relative, nodes, known_modules)
+        call_records, call_warnings = resolve_calls(
+            tree,
+            relative,
+            nodes,
+            known_modules,
+            imports_by_file[relative],
+        )
         warnings.extend(call_warnings)
-        for record in records:
-            add_edge(record["source"], record["target"], "CALLS",
-                     record["source_file"], record["source_line"])
+        for record in call_records:
+            add_edge(
+                str(record["source"]),
+                str(record["target"]),
+                "CALLS",
+                str(record["source_file"]),
+                int(record["source_line"]),
+            )
 
+    warnings = list(
+        {
+            (w.file_path, w.line_number, w.warning_type, w.message): w for w in warnings
+        }.values()
+    )
+    warnings.sort(
+        key=lambda warning: (
+            warning.file_path,
+            warning.line_number or 0,
+            warning.warning_type,
+            warning.message,
+        )
+    )
     stats = {
         "python_files": len(files),
         "functions": sum(node.type == "FUNCTION" for node in nodes),
@@ -82,7 +138,9 @@ def build_graph(root: Path) -> tuple[list[Node], list[Edge], list[AnalysisWarnin
         "methods": sum(node.type == "METHOD" for node in nodes),
         "resolved_imports": sum(edge.relationship_type == "IMPORTS" for edge in edges),
         "resolved_calls": sum(edge.relationship_type == "CALLS" for edge in edges),
-        "unresolved_calls": sum(w.warning_type == "unresolved_call" for w in warnings),
+        "unresolved_calls": sum(
+            warning.warning_type == "unresolved_call" for warning in warnings
+        ),
         "warnings": len(warnings),
     }
     return nodes, edges, warnings, stats

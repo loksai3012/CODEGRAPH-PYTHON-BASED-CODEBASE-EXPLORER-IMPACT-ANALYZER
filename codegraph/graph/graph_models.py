@@ -12,6 +12,7 @@ class Node:
     file_path: str
     start_line: int
     end_line: int
+    parameters: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

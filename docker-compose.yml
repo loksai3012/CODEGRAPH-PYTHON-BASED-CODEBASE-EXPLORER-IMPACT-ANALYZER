@@ -1,0 +1,11 @@
+services:
+  codegraph:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - codegraph-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  codegraph-data:

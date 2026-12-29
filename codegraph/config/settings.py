@@ -1,9 +1,11 @@
 """Application settings."""
 
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-DATA_DIR = BASE_DIR / "data"
+PROJECT_ROOT = BASE_DIR.parent
+DATA_DIR = Path(os.environ.get("CODEGRAPH_DATA_DIR", PROJECT_ROOT / "data")).resolve()
 DATABASE_PATH = DATA_DIR / "codegraph.db"
 MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 250 * 1024 * 1024

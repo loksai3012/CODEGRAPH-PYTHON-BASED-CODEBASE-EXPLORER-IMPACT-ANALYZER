@@ -1,6 +1,5 @@
 """Root launcher for ``streamlit run app.py``."""
 
-import runpy
-from pathlib import Path
+from codegraph.app import main
 
-runpy.run_path(str(Path(__file__).parent / "codegraph" / "app.py"), run_name="__main__")
+main()
