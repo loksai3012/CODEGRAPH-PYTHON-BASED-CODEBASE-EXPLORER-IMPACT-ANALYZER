@@ -1,0 +1,109 @@
+# CodeGraph in VS Code
+
+This guide walks through starting CodeGraph locally and checking the included
+demo project. You do not need Docker or a GitHub account for the demo.
+
+## 1. Open the project
+
+1. Install Python 3.12 and Visual Studio Code.
+2. In VS Code, choose **File → Open Folder...** and select the CodeGraph
+   repository root—the folder containing `app.py`.
+3. Install the Microsoft **Python** extension if VS Code prompts you to.
+4. Open **Terminal → New Terminal**. Confirm the terminal is in the project
+   root before running the commands below.
+
+## 2. Create an environment and install packages
+
+Choose the commands for your terminal.
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+```
+
+**macOS or Linux**
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+```
+
+In VS Code, open the Command Palette (`Ctrl+Shift+P` on Windows/Linux or
+`Cmd+Shift+P` on macOS), run **Python: Select Interpreter**, and choose the
+Python interpreter inside `.venv`. If VS Code does not list it, choose
+**Enter interpreter path** and select `.venv\Scripts\python.exe` on Windows or
+`.venv/bin/python` on macOS/Linux.
+
+## 3. Start CodeGraph
+
+In the VS Code terminal, run:
+
+```bash
+python -m streamlit run app.py
+```
+
+Streamlit prints a local URL, normally `http://localhost:8501`. Open that URL
+in a browser. Keep the terminal open while using the app. To stop the server,
+focus the terminal and press `Ctrl+C`.
+
+If port 8501 is already in use, start CodeGraph on another port:
+
+```bash
+python -m streamlit run app.py --server.port 8502
+```
+
+## 4. Check the included example
+
+1. In the CodeGraph sidebar, click **Load Demo Project**.
+2. Confirm the overview shows 5 Python files, 5 functions, 3 resolved imports,
+   3 resolved calls, 0 unresolved calls, and 0 warnings. This demo has no
+   classes or methods.
+3. In **Code Explorer**, enter `verify_token` in **Search symbols**, then
+   select `auth_tokens:verify_token` from **Selected symbol**. Its source
+   preview should show the function, and its direct callers should include
+   `login_user` and `refresh_session`.
+4. Open **Impact Analysis**, leave **Maximum impact depth** at 2, and click
+   **Analyze Impact**.
+5. Confirm the report lists:
+   - **Depth 1:** `auth_service:login_user` and
+     `session_service:refresh_session`
+   - **Depth 2:** `auth_controller:handle_login`
+   - `generate_report` does not appear.
+
+These are potential impacts based on statically resolved calls, not a guarantee
+of runtime behavior. The demo source files live in
+`codegraph/examples/demo_repository/`; CodeGraph parses them through the same
+analysis pipeline used for imported repositories.
+
+## 5. Optional: run the automated checks
+
+With the virtual environment active, run:
+
+```bash
+python -m pytest
+ruff check .
+ruff format --check .
+```
+
+Or run all checks in order with:
+
+```bash
+./scripts/verify.sh
+```
+
+## Troubleshooting
+
+- **`No module named streamlit`:** activate `.venv` and run
+  `python -m pip install -r requirements-dev.txt`.
+- **The app cannot find `app.py`:** open the repository root in VS Code and
+  start a new terminal there.
+- **The browser page does not load:** check the terminal for the URL or an
+  error, and try the alternate port command above.
+- **Demo data is still present after restarting:** this is expected. The local
+  SQLite database and managed source are stored under `data/` and persist
+  between runs. Use **Delete selected repository** in the sidebar to remove
+  the selected demo record and its managed source.
